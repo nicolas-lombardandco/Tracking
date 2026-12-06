@@ -197,12 +197,24 @@ def get_meals_for_date(conn, date):
     return meals
 
 
-def get_sport_for_date(conn, date):
-    row = conn.execute('SELECT * FROM sport_log WHERE date_ = ?', (date,)).fetchone()
-    if not row:
-        return None
+def get_sports_for_date(conn, date):
+    """Toutes les séances sport du jour (une journée peut avoir 2+ séances)."""
+    rows = conn.execute('SELECT * FROM sport_log WHERE date_ = ? ORDER BY id', (date,)).fetchall()
     cols = [c[1] for c in conn.execute('PRAGMA table_info(sport_log)').fetchall()]
-    return dict(zip(cols, row))
+    return [dict(zip(cols, row)) for row in rows]
+
+
+def get_sport_for_date(conn, date):
+    """Séance principale (la 1re) + totaux de toutes les séances du jour."""
+    sessions = get_sports_for_date(conn, date)
+    if not sessions:
+        return None
+    main = sessions[0]
+    main['sessions'] = sessions
+    main['kcal_burned_total'] = sum(s['kcal_burned'] or 0 for s in sessions)
+    main['duration_min_total'] = sum(s['duration_min'] or 0 for s in sessions)
+    main['distance_km_total'] = sum(s['distance_km'] or 0 for s in sessions)
+    return main
 
 
 def date_range(start, end):
@@ -253,7 +265,7 @@ def generate_report(start_date, end_date, conn):
         sport = get_sport_for_date(conn, date)
 
         day_kcal = sum(m['nutrients']['energy_kcal'] for m in meals)
-        sport_kcal = sport['kcal_burned'] if sport else 0
+        sport_kcal = sport['kcal_burned_total'] if sport else 0
         net = day_kcal - sport_kcal
         balance = net - 2000
 
@@ -283,19 +295,25 @@ def generate_report(start_date, end_date, conn):
 
         day_str = date[5:].replace('-','/')
         day_kcal = sum(m['nutrients']['energy_kcal'] for m in meals)
-        sport_kcal = sport['kcal_burned'] if sport else 0
+        sport_kcal = sport['kcal_burned_total'] if sport else 0
         net = day_kcal - sport_kcal
 
         lines.append(f"---\n\n## 📆 {day_str}/2026\n")
 
         # Depenses
         if sport:
-            km = f"{sport['km']} km" if sport.get('km') else ""
-            pas = f"{sport['pas']:,} pas" if sport.get('pas') else ""
-            km_iphone = f" (iPhone {sport['km_iphone']} km)" if sport.get('km_iphone') else ""
-            lines.append(f"**🏃 Sport** : {sport['sport_type'].replace('_',' ').title()} — "
-                         f"{sport['duration_min']} min {km} {pas}{km_iphone} → "
-                         f"**{sport_kcal} kcal**\n\n")
+            sessions = sport.get('sessions') or [sport]
+            for i, s in enumerate(sessions, 1):
+                km = f"{s['distance_km']} km" if s.get('distance_km') else ""
+                pas = f"{s['pas']:,} pas" if s.get('pas') else ""
+                km_iphone = f" (iPhone {s['km_iphone']} km)" if s.get('km_iphone') else ""
+                prefix = f"{len(sessions)} — Séance {i}/{len(sessions)} : " if len(sessions) > 1 else ""
+                lines.append(f"**🏃 Sport** : {prefix}{s['sport_type'].replace('_',' ').title()} — "
+                             f"{s['duration_min']} min {km} {pas}{km_iphone} → "
+                             f"**{s['kcal_burned']} kcal**\n\n")
+            if len(sessions) > 1:
+                lines.append(f"**🏃 Total sport du jour** : {sport['duration_min_total']} min, "
+                             f"{sport['distance_km_total']:.2f} km → **{sport_kcal} kcal**\n\n")
         else:
             lines.append("**🏃 Sport** : —\n\n")
 
