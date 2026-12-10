@@ -6,6 +6,7 @@ import {
   getClinicalDiagnostics
 } from '../services/analyticsService.js';
 import { getPralReport, getPralRatio } from '../services/pralService.js';
+import { getTrendDeltas, todayInUserTimezone } from '../services/trendService.js';
 
 const router = Router();
 
@@ -77,6 +78,21 @@ router.get('/analytics/pral', (req, res, next) => {
     const report = getPralReport(start, end);
     const ratio = getPralRatio(start, end);
     res.json({ ...report, ratio });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/analytics/trends?end=YYYY-MM-DD
+// Deltas point-à-point (fin de fenêtre − début de fenêtre) pour tous les
+// indicateurs, sur les fenêtres 7j / 30j / 90j / 1 an.
+// `end` par défaut = date du jour en Europe/Paris (le conteneur tourne en UTC).
+router.get('/analytics/trends', (req, res, next) => {
+  try {
+    const end = req.query.end || todayInUserTimezone();
+
+    const data = getTrendDeltas(end);
+    res.json(data);
   } catch (err) {
     next(err);
   }

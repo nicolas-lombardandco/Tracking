@@ -121,7 +121,13 @@
           Chargement des données du graphique...
         </div>
       </div>
+
+      <!-- Tendance (delta point-à-point) de l'indicateur sélectionné -->
+      <TrendDeltaCards :trend="trendData" :metric-key="customMetricKey" />
     </div>
+
+    <!-- Tableau de tendances : tous les indicateurs × 4 fenêtres -->
+    <TrendDeltaTable :trend="trendData" />
 
     <!-- Body Composition Card -->
     <div class="glass-panel p-4 sm:p-6 rounded-2xl border border-slate-800">
@@ -249,6 +255,8 @@ import {
 import { Line, Radar, Doughnut } from 'vue-chartjs';
 import { useBoditraxStore } from '@/stores/boditraxStore.js';
 import { useAuthStore } from '@/stores/authStore.js';
+import TrendDeltaCards from '@/components/TrendDeltaCards.vue';
+import TrendDeltaTable from '@/components/TrendDeltaTable.vue';
 const boditraxStore = useBoditraxStore();
 const authStore = useAuthStore();
 
@@ -276,6 +284,7 @@ const correlationData = ref(null);
 const radarData = ref(null);
 const mealData = ref(null);
 const mealTotalKcal = ref(0);
+const trendData = ref(null);
 
 // Latest Boditrax scan computed
 const latestScan = computed(() => {
@@ -568,14 +577,16 @@ const loadAnalytics = async () => {
     start = shiftDaysLocal(today, -rangeDays.value);
   }
 
-  const [dashRes, corrRes, radRes, mealRes] = await Promise.all([
+  const [dashRes, corrRes, radRes, mealRes, trendRes] = await Promise.all([
     api.get(`/dashboard?start=${start}&end=${today}`),
     api.get(`/analytics/correlation?start=${start}&end=${today}`),
     api.get(`/analytics/radar?start=${start}&end=${today}`),
-    api.get(`/analytics/meal-distribution?start=${start}&end=${today}`)
+    api.get(`/analytics/meal-distribution?start=${start}&end=${today}`),
+    api.get(`/analytics/trends?end=${today}`)
   ]);
 
   dashboardRawRows.value = dashRes.data.rows || [];
+  trendData.value = trendRes.data || null;
   updateCustomChart();
 
   // Correlation
