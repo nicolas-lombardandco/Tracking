@@ -117,4 +117,100 @@ TimeUtc,App,IpAddress,Failed
     expect(parseBoditraxCsv('')).toEqual([]);
     expect(parseBoditraxCsv('random text without scan details')).toEqual([]);
   });
+
+  it('should detect the ISO format regardless of case and surrounding spaces', () => {
+    const sampleCsv = `
+User Scan Details
+ScanTimeUtc,Measurement,Value
+2026-12-20 08:59,BodyWeight,90.100
+    `;
+    expect(parseBoditraxCsv(sampleCsv)).toHaveLength(1);
+
+    const lowerCase = `
+User Scan Details
+scantimeutc,measurement,value
+2026-12-20 08:59,BodyWeight,90.100
+    `;
+    expect(parseBoditraxCsv(lowerCase)).toHaveLength(1);
+  });
+
+  it('should accept an ISO timestamp using the T separator', () => {
+    const sampleCsv = `
+User Scan Details
+ScanTimeUtc,Measurement,Value
+2026-12-20T08:59,BodyWeight,90.100
+    `;
+    const sessions = parseBoditraxCsv(sampleCsv);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].scan_datetime).toBe('2026-12-20 08:59:00');
+  });
+
+  it('should parse a CRLF (Windows) CSV', () => {
+    const sampleCsv = [
+      'User Scan Details',
+      'ScanTimeUtc,Measurement,Value',
+      '2026-12-20 08:59,BodyWeight,90.100'
+    ].join('\r\n');
+    const sessions = parseBoditraxCsv(sampleCsv);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].weight_kg).toBeCloseTo(90.1, 2);
+  });
+
+  it('should regroup several metrics sharing the same ISO timestamp', () => {
+    const sampleCsv = `
+User Scan Details
+ScanTimeUtc,Measurement,Value
+2026-12-20 08:59,BodyWeight,90.100
+2026-12-20 08:59,FatMass,17.700
+    `;
+    const sessions = parseBoditraxCsv(sampleCsv);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].weight_kg).toBeCloseTo(90.1, 2);
+    expect(sessions[0].fat_mass_kg).toBeCloseTo(17.7, 2);
+  });
+
+  it('should keep a negative measurement (phase angle)', () => {
+    const sampleCsv = `
+User Scan Details
+ScanTimeUtc,Measurement,Value
+2026-12-20 08:59,PhaseAngleLeftArm,-7.200
+    `;
+    const sessions = parseBoditraxCsv(sampleCsv);
+    expect(sessions).toHaveLength(1);
+    const raw = JSON.parse(sessions[0].raw_metrics_json);
+    expect(raw.PhaseAngleLeftArm).toBeCloseTo(-7.2, 2);
+  });
+
+  it('should not truncate an ISO value whose decimal separator is a French comma', () => {
+    // Le séparateur décimal français scinde la valeur sur deux colonnes :
+    // sans traitement, « 90,100 » serait lu 90 au lieu de 90.1.
+    const sampleCsv = `
+User Scan Details
+ScanTimeUtc,Measurement,Value
+2026-12-20 08:59,BodyWeight,90,100
+    `;
+    const sessions = parseBoditraxCsv(sampleCsv);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].weight_kg).toBeCloseTo(90.1, 2);
+  });
+
+  it('should return no session for an unknown scan header instead of guessing', () => {
+    // Format inconnu : le parseur ne doit rien inventer. C'est le cas qui
+    // a produit le bug : un nouveau format Boditrax était ignoré en silence.
+    const sampleCsv = `
+User Scan Details
+ScanTimestamp,Metric,Val
+2026-12-20 08:59,BodyWeight,90.100
+    `;
+    expect(parseBoditraxCsv(sampleCsv)).toEqual([]);
+  });
+
+  it('should return no session when the scan section is missing', () => {
+    const sampleCsv = `
+User Details
+Email,FirstName,LastName
+a,b,c
+    `;
+    expect(parseBoditraxCsv(sampleCsv)).toEqual([]);
+  });
 });

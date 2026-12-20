@@ -103,7 +103,14 @@ export function parseBoditraxCsv(csvContent) {
       if (tokens.length < 3) continue;
       rawDateStr = tokens[0].trim();
       metricName = tokens[1].trim();
-      numericValue = parseFloat(tokens[2].trim());
+      if (tokens.length >= 4) {
+        // Virgule décimale française scindée en 2 colonnes, comme dans le
+        // format legacy : sans ce cas, la valeur serait tronquée en silence
+        // (« 90,100 » deviendrait 90 au lieu de 90.1).
+        numericValue = parseFloat(`${tokens[2].trim()}.${tokens[3].trim()}`);
+      } else {
+        numericValue = parseFloat(tokens[2].trim());
+      }
     } else if (tokens.length === 4) {
       // BodyMetricTypeId,Value,Decimal,CreatedDate
       metricName = tokens[0].trim();
