@@ -23,6 +23,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 const FIXTURE = path.join(__dirname, 'fixtures', 'boditrax-export-sample.csv');
 
+/**
+ * Fixture de l'export Boditrax au format ISO (en-tête `ScanTimeUtc`).
+ *
+ * Trois sessions : 20/12/2026 (nouvelle), 17/12/2026 et 13/12/2026 (déjà
+ * connues de la base de prod). Reproduit le format réel de l'export
+ * `BoditraxAccount_<timestamp>.csv` : horodatage ISO à la minute, point
+ * décimal, section `User Physique Details` et `User Login Details`.
+ */
+const FIXTURE_ISO = path.join(__dirname, 'fixtures', 'boditrax-export-iso-sample.csv');
+
 describe('Boditrax Service Integration Tests', () => {
   const tempDbPath = makeTempDbPath('temp_boditrax_db.db');
 
@@ -114,5 +124,105 @@ describe('Boditrax Service Integration Tests', () => {
     const scans = getAllScans(db);
     expect(scans.length).toBe(1);
     expect(scans[0].scan_date).toBe('2026-10-27');
+  });
+
+  describe('format ISO (ScanTimeUtc,Measurement,Value)', () => {
+    it('should import every session of an ISO export', () => {
+      runMigrations(tempDbPath);
+      const db = getDatabase(tempDbPath);
+
+      const csvContent = fs.readFileSync(FIXTURE_ISO, 'utf8');
+      const result = importBoditraxData(csvContent, db);
+
+      expect(result.totalDetected).toBe(3);
+      expect(result.inserted).toBe(3);
+      expect(result.duplicatesIgnored).toBe(0);
+
+      const scans = getAllScans(db);
+      expect(scans.length).toBe(3);
+
+      const byDate = Object.fromEntries(scans.map((s) => [s.scan_date, s]));
+      expect(Object.keys(byDate).sort()).toEqual([
+        '2026-12-13', '2026-12-17', '2026-12-20'
+      ]);
+
+      const last = byDate['2026-12-20'];
+      expect(last.weight_kg).toBeCloseTo(90.1, 2);
+      expect(last.fat_mass_kg).toBeCloseTo(17.7, 2);
+      expect(last.muscle_mass_kg).toBeCloseTo(68.8, 2);
+      expect(last.water_mass_kg).toBeCloseTo(50.6, 2);
+      expect(last.bmi).toBeCloseTo(29.4, 2);
+      expect(last.metabolic_age).toBe(33);
+      // 8853 kJ / 4.184 = 2116 kcal
+      expect(last.bmr_kcal).toBe(2116);
+      // Horodatage ISO normalisé sur la forme stockée en base.
+      expect(last.scan_datetime).toBe('2026-12-20 08:59:00');
+
+      const raw = JSON.parse(last.raw_metrics_json);
+      expect(raw.BodyWeight).toBeCloseTo(90.1, 2);
+      expect(raw.Age).toBe(38);
+      expect(raw.Height).toBe(175);
+    });
+
+    it('should be idempotent across two imports of the same ISO export', () => {
+      runMigrations(tempDbPath);
+      const db = getDatabase(tempDbPath);
+
+      const csvContent = fs.readFileSync(FIXTURE_ISO, 'utf8');
+
+      const result1 = importBoditraxData(csvContent, db);
+      expect(result1.inserted).toBe(3);
+
+      const result2 = importBoditraxData(csvContent, db);
+      expect(result2.totalDetected).toBe(3);
+      expect(result2.inserted).toBe(0);
+      expect(result2.duplicatesIgnored).toBe(3);
+
+      expect(getAllScans(db).length).toBe(3);
+    });
+
+    it('should not duplicate a scan already stored with the legacy format (seconds)', () => {
+      runMigrations(tempDbPath);
+      const db = getDatabase(tempDbPath);
+
+      // Scan connu, stocké par l'ancien export : horodatage à la seconde.
+      db.prepare(`
+        INSERT INTO body_scans (scan_datetime, scan_date, weight_kg)
+        VALUES ('2026-12-17 05:50:01', '2026-12-17', 91)
+      `).run();
+
+      const csvContent = fs.readFileSync(FIXTURE_ISO, 'utf8');
+      const result = importBoditraxData(csvContent, db);
+
+      // La session ISO du 17/12 est à 05:50 (sans seconde) : c'est le MÊME
+      // scan que le 05:50:01 déjà stocké, pas un nouveau scan.
+      expect(result.totalDetected).toBe(3);
+      expect(result.inserted).toBe(2);
+      expect(result.duplicatesIgnored).toBe(1);
+
+      const onDate = db.prepare(
+        "SELECT COUNT(*) AS c FROM body_scans WHERE scan_date = '2026-12-17'"
+      ).get();
+      expect(onDate.c).toBe(1);
+    });
+
+    it('should keep two real scans of the same day when they are far apart', () => {
+      runMigrations(tempDbPath);
+      const db = getDatabase(tempDbPath);
+
+      // Le 21/08/2025 a deux pesées réelles : 16:24 et 17:00 (36 min).
+      const csvContent = [
+        'User Scan Details',
+        'ScanTimeUtc,Measurement,Value',
+        '2025-08-21 16:24,BodyWeight,116.000',
+        '2025-08-21 17:00,BodyWeight,116.300',
+        'User Login Details'
+      ].join('\n');
+
+      const result = importBoditraxData(csvContent, db);
+      expect(result.totalDetected).toBe(2);
+      expect(result.inserted).toBe(2);
+      expect(result.duplicatesIgnored).toBe(0);
+    });
   });
 });
