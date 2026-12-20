@@ -17,6 +17,46 @@ export function parseFrenchDate(dateStr) {
   return { isoDate, isoDateTime };
 }
 
+/**
+ * Format ISO des exports Boditrax récents : "YYYY-MM-DD HH:MM" (secondes
+ * optionnelles). Les secondes sont normalisées à "00" pour que la valeur
+ * stockée en base garde la même forme que les scans issus de l'ancien
+ * format ("YYYY-MM-DD HH:MM:SS").
+ */
+export function parseIsoDateTime(dateStr) {
+  if (!dateStr) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(dateStr.trim());
+  if (!m) return null;
+
+  const [, year, month, day, hour, minute, second = '00'] = m;
+  const isoDate = `${year}-${month}-${day}`;
+  const isoDateTime = `${isoDate} ${hour}:${minute}:${second}`;
+
+  return { isoDate, isoDateTime };
+}
+
+/**
+ * Deux formats d'export coexistent chez Boditrax :
+ *
+ *  - LEGACY  : en-tête `BodyMetricTypeId,Value,CreatedDate`,
+ *              lignes `BodyWeight,95,1,22/10/2026 04:43:05`
+ *              (virgule décimale française scindée en 2 colonnes,
+ *              date française DD/MM/YYYY HH:MM:SS).
+ *  - ISO     : en-tête `ScanTimeUtc,Measurement,Value`,
+ *              lignes `2026-12-20 08:59,BodyWeight,90.100`
+ *              (point décimal, horodatage ISO à la minute).
+ *
+ * Le format est détecté sur la ligne d'en-tête de la section scan, jamais
+ * sur le nombre de colonnes : les deux formats ont 3 colonnes sur certaines
+ * lignes, mais l'ordre des champs est inversé.
+ */
+function detectScanFormat(headerLine) {
+  const firstField = headerLine.split(',')[0].trim().toLowerCase();
+  if (firstField === 'scantimeutc') return 'iso';
+  if (firstField === 'bodymetrictypeid') return 'legacy';
+  return null;
+}
+
 export function parseBoditraxCsv(csvContent) {
   if (!csvContent || typeof csvContent !== 'string') {
     return [];
@@ -24,6 +64,7 @@ export function parseBoditraxCsv(csvContent) {
 
   const lines = csvContent.split(/\r?\n/);
   let inScanSection = false;
+  let format = 'legacy';
 
   // Map scan_datetime -> { scan_datetime, scan_date, metrics: {} }
   const sessionsMap = new Map();
@@ -34,6 +75,7 @@ export function parseBoditraxCsv(csvContent) {
 
     if (trimmed === 'User Scan Details') {
       inScanSection = true;
+      format = 'legacy';
       continue;
     }
 
@@ -43,18 +85,32 @@ export function parseBoditraxCsv(csvContent) {
     }
 
     if (!inScanSection) continue;
-    if (trimmed.startsWith('BodyMetricTypeId,')) continue; // Header line
+
+    // Ligne d'en-tête de la section scan : porte le format du fichier.
+    const detected = detectScanFormat(trimmed);
+    if (detected) {
+      format = detected;
+      continue;
+    }
 
     const tokens = trimmed.split(',');
     let metricName = null;
     let numericValue = null;
     let rawDateStr = null;
 
-    if (tokens.length === 4) {
+    if (format === 'iso') {
+      // ScanTimeUtc,Measurement,Value
+      if (tokens.length < 3) continue;
+      rawDateStr = tokens[0].trim();
+      metricName = tokens[1].trim();
+      numericValue = parseFloat(tokens[2].trim());
+    } else if (tokens.length === 4) {
+      // BodyMetricTypeId,Value,Decimal,CreatedDate
       metricName = tokens[0].trim();
       numericValue = parseFloat(`${tokens[1].trim()}.${tokens[2].trim()}`);
       rawDateStr = tokens[3].trim();
     } else if (tokens.length === 3) {
+      // BodyMetricTypeId,Value,CreatedDate
       metricName = tokens[0].trim();
       numericValue = parseFloat(tokens[1].trim());
       rawDateStr = tokens[2].trim();
@@ -66,7 +122,9 @@ export function parseBoditraxCsv(csvContent) {
       continue;
     }
 
-    const dateParsed = parseFrenchDate(rawDateStr);
+    const dateParsed = format === 'iso'
+      ? parseIsoDateTime(rawDateStr)
+      : parseFrenchDate(rawDateStr);
     if (!dateParsed) continue;
 
     const { isoDateTime, isoDate } = dateParsed;
