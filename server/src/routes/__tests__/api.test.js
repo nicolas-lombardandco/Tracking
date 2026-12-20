@@ -129,4 +129,37 @@ describe('Complete REST API Integration Tests', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.result.inserted).toBe(1);
   });
+
+  it('Boditrax Upload API accepte le format ISO', async () => {
+    const csvContent = `User Details\nEmail,FirstName\nlombard@test.com,Nicolas\nUser Scan Details\nScanTimeUtc,Measurement,Value\n2026-12-20 08:59,BodyWeight,90.100\nUser Login Details\n`;
+    const buffer = Buffer.from(csvContent, 'utf8');
+
+    const res = await request(app)
+      .post('/api/boditrax/upload')
+      .set('Authorization', `Bearer ${adminSecret}`)
+      .attach('file', buffer, 'boditrax.csv');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.result.inserted).toBe(1);
+  });
+
+  it('Boditrax Upload API refuse un fichier dont aucune session n\'est détectée', async () => {
+    // Régression du bug de format : un export dans un format inconnu
+    // insérait 0 ligne mais répondait 200 « Importation réussie ».
+    // L'échec doit être visible, sinon le changement de format Boditrax
+    // reste invisible.
+    const csvContent = `User Details\nEmail,FirstName\nlombard@test.com,Nicolas\nUser Scan Details\nScanTimestamp,Metric,Val\n2026-12-20 08:59,BodyWeight,90.100\nUser Login Details\n`;
+    const buffer = Buffer.from(csvContent, 'utf8');
+
+    const res = await request(app)
+      .post('/api/boditrax/upload')
+      .set('Authorization', `Bearer ${adminSecret}`)
+      .attach('file', buffer, 'boditrax.csv');
+
+    expect(res.status).toBe(422);
+    expect(res.body.success).toBe(false);
+    expect(res.body.result.totalDetected).toBe(0);
+    expect(res.body.message).toMatch(/Aucune session/i);
+  });
 });

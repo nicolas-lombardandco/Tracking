@@ -15,6 +15,19 @@ router.post('/boditrax/upload', upload.single('file'), (req, res, next) => {
     const csvContent = req.file.buffer.toString('utf8');
     const result = importBoditraxData(csvContent);
 
+    // Un fichier qui ne contient AUCUNE session exploitable ne doit PAS être
+    // rapporté comme un succès : c'est exactement ce qui a masqué le
+    // changement de format Boditrax (l'insertion de 0 ligne passait pour
+    // une importation réussie). Le client et l'API doivent le voir.
+    if (result.totalDetected === 0) {
+      return res.status(422).json({
+        success: false,
+        error: true,
+        message: 'Aucune session Boditrax détectée dans le fichier. Le format d\'export a peut-être changé : vérifiez que la section "User Scan Details" est présente et que son en-tête est connu ("ScanTimeUtc,Measurement,Value" ou "BodyMetricTypeId,Value,CreatedDate").',
+        result
+      });
+    }
+
     res.json({
       success: true,
       message: `Importation réussie : ${result.inserted} nouveaux scans insérés, ${result.duplicatesIgnored} doublons ignorés.`,
