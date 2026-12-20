@@ -110,6 +110,7 @@ describe('PRAL — non-régression API et contrat ratio', () => {
 
     const res = await request(app)
       .get('/api/analytics/pral?start=2026-10-25&end=2026-10-25')
+      .set('Authorization', 'Bearer test_secret')
       .expect(200);
 
     expect(res.body.startDate).toBe('2026-10-25');

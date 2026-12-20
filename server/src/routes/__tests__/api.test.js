@@ -31,8 +31,14 @@ describe('Complete REST API Integration Tests', () => {
   });
 
   it('CRUD Foods via REST API', async () => {
-    // 1. GET foods (public)
-    const resGet = await request(app).get('/api/foods');
+    // 1. GET foods without token -> 401 (les lectures sont authentifiées)
+    const resGetUnauth = await request(app).get('/api/foods');
+    expect(resGetUnauth.status).toBe(401);
+
+    // 1b. GET foods with admin token -> 200
+    const resGet = await request(app)
+      .get('/api/foods')
+      .set('Authorization', `Bearer ${adminSecret}`);
     expect(resGet.status).toBe(200);
 
     // 2. POST food without token -> 401
@@ -93,7 +99,9 @@ describe('Complete REST API Integration Tests', () => {
     expect(resMeal.status).toBe(201);
 
     // GET Meals
-    const resGetMeals = await request(app).get('/api/meals?date=2026-08-15');
+    const resGetMeals = await request(app)
+      .get('/api/meals?date=2026-08-15')
+      .set('Authorization', `Bearer ${adminSecret}`);
     expect(resGetMeals.status).toBe(200);
     expect(resGetMeals.body.length).toBe(1);
 
@@ -110,7 +118,9 @@ describe('Complete REST API Integration Tests', () => {
     expect(resSport.status).toBe(201);
 
     // GET Dashboard
-    const resDash = await request(app).get('/api/dashboard?start=2026-08-15&end=2026-08-15');
+    const resDash = await request(app)
+      .get('/api/dashboard?start=2026-08-15&end=2026-08-15')
+      .set('Authorization', `Bearer ${adminSecret}`);
     expect(resDash.status).toBe(200);
     expect(resDash.body.rows[0].kcal_in).toBe(260); // 200g * 130/100 = 260
     expect(resDash.body.rows[0].kcal_sport).toBe(400);
