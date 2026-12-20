@@ -274,7 +274,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '@/stores/authStore.js';
 import {
   LayoutDashboard, LineChart, Stethoscope, Calendar, UtensilsCrossed,
@@ -288,12 +288,34 @@ const inputSecret = ref('');
 const loginError = ref('');
 const isReloading = ref(false);
 
+// L'API refuse les lectures sans jeton valide : on ouvre automatiquement
+// la fenêtre de connexion au premier 401, pour que l'utilisateur n'ait
+// qu'à saisir son secret au lieu de stagner sur des erreurs de
+// chargement.
+const handleAuthRequired = () => {
+  if (!authStore.isAuthenticated) {
+    showAuthModal.value = true;
+  }
+};
+
+onMounted(() => {
+  window.addEventListener('auth:required', handleAuthRequired);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('auth:required', handleAuthRequired);
+});
+
 const handleLogin = async () => {
   loginError.value = '';
   const success = await authStore.login(inputSecret.value);
   if (success) {
     showAuthModal.value = false;
     inputSecret.value = '';
+    // Les lectures (GET) sont désormais authentifiées : les vues chargées
+    // avant la connexion ont échoué en 401. On recharge la page pour que
+    // toutes les données soient rechargées avec le jeton valide.
+    window.location.reload();
   } else {
     loginError.value = 'Secret administrateur invalide.';
   }

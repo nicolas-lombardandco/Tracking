@@ -32,6 +32,9 @@ export const useAuthStore = defineStore('auth', {
       } catch (err) {
         this.isAuthenticated = false;
         this.error = 'Jeton administrateur invalide.';
+        // Le jeton mémorisé est périmé ou invalide : on demande à
+        // l'interface d'ouvrir la fenêtre de connexion.
+        window.dispatchEvent(new CustomEvent('auth:required'));
         return false;
       } finally {
         this.loading = false;
