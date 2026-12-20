@@ -94,7 +94,7 @@ Cloner le dépôt et installer les dépendances du monorepo :
 
 ```bash
 # 1. Cloner le projet
-git clone https://github.com/S8N02000/Tracking.git
+git clone https://github.com/nicolas-lombardandco/Tracking.git
 cd Tracking
 
 # 2. Installer toutes les dépendances (serveur et client)
