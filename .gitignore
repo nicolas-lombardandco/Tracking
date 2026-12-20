@@ -18,6 +18,10 @@ backup_reports/
 *.db.bak*
 _rollback_backup/
 
+# Journal runtime : logs repas, exports CSV et scripts de debug jetables.
+# Ce repertoire est monte en volume rw dans docker-compose (./log:/app/log).
+log/
+
 # Fixture de test Boditrax : versionnée malgre le *.csv global.
 # Un test qui depend d'un export utilisateur non versionne echoue en CI.
 !server/src/services/__tests__/fixtures/*.csv
